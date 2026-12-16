@@ -1,0 +1,22 @@
+# Variáveis de ambiente e segredos
+.env
+.env.local
+.env.*.local
+
+# Volumes locais e dados persistentes dos bancos/aplicações
+dados/
+data/
+volumes/
+
+# Backups, dumps e logs
+*.sql
+*.sql.gz
+*.dump
+*.bak
+*.log
+
+# Sistema e editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
