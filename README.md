@@ -48,8 +48,8 @@ flowchart LR
 
 1. **Clone o repositório:**
    ```bash
-   git clone https://github.com/Vilharva-sec/poc-zabbix-glpi.git
-   cd poc-zabbix-glpi
+   git clone https://github.com/Vilharva-sec/zabbix-glpi-observability.git
+   cd zabbix-glpi-observability
    ```
 
 2. **Configure as variáveis de ambiente:**
