@@ -37,17 +37,27 @@ jobs:
 
       - name: Enforce required password validation (:?)
         run: |
-          printf 'TZ=UTC\n' > /tmp/empty.env
-          if docker compose --env-file /tmp/empty.env config --quiet 2>/tmp/compose-err.log; then
-            echo "ERRO: docker compose deveria falhar sem senhas definidas!"
-            exit 1
-          fi
-          grep -q "MYSQL_ROOT_PASSWORD_GLPI" /tmp/compose-err.log
-          grep -q "MYSQL_ROOT_PASSWORD_ZABBIX" /tmp/compose-err.log
-          grep -q "MYSQL_PASSWORD_GLPI" /tmp/compose-err.log
-          grep -q "MYSQL_PASSWORD_ZABBIX" /tmp/compose-err.log
-          grep -q "GF_SECURITY_ADMIN_PASSWORD" /tmp/compose-err.log
-          grep -q "ZABBIX_API_PASSWORD" /tmp/compose-err.log
+          required_vars=(
+            MYSQL_ROOT_PASSWORD_GLPI
+            MYSQL_ROOT_PASSWORD_ZABBIX
+            MYSQL_PASSWORD_GLPI
+            MYSQL_PASSWORD_ZABBIX
+            GF_SECURITY_ADMIN_PASSWORD
+            ZABBIX_API_PASSWORD
+          )
+          for var in "${required_vars[@]}"; do
+            grep -v "^${var}=" .env.example > /tmp/missing.env
+            if docker compose --env-file /tmp/missing.env config --quiet 2>/tmp/compose-err.log; then
+              echo "ERRO: docker compose deveria falhar sem '${var}' definida!"
+              exit 1
+            fi
+            if ! grep -q "${var}" /tmp/compose-err.log; then
+              echo "ERRO: mensagem de falha nao mencionou '${var}':"
+              cat /tmp/compose-err.log
+              exit 1
+            fi
+            echo "OK: '${var}' obrigatoria (fail-fast confirmado)."
+          done
 
       - name: Verify default host bind is 127.0.0.1 and InfluxDB 8086 is closed
         run: |
