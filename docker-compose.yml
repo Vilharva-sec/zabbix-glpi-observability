@@ -29,7 +29,7 @@ x-security: &default-security
 services:
   # --- BANCO DE DADOS DO GLPI (isolado em backend_net) ---
   banco-glpi:
-    image: mariadb:10.11.20
+    image: mariadb:13.1.2
     <<: *default-security
     cap_drop:
       - ALL
@@ -114,7 +114,7 @@ services:
 
   # --- BANCO DE DADOS DO ZABBIX (isolado em backend_net) ---
   banco-zabbix:
-    image: mariadb:10.11.20
+    image: mariadb:13.1.2
     <<: *default-security
     cap_drop:
       - ALL
