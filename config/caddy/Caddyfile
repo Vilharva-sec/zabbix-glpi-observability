@@ -1,0 +1,55 @@
+# ==============================================================================
+# Caddyfile — Reverse Proxy com TLS local (CA interna) e headers de seguranca
+# Ativado com: docker compose --profile proxy up -d (ou: make up-proxy)
+#
+# Enderecos locais (resolvem nativamente para 127.0.0.1 na maioria dos SOs):
+#   https://glpi.localhost
+#   https://zabbix.localhost
+#   https://grafana.localhost
+#   https://scrutiny.localhost
+#   https://mailpit.localhost  (requer tambem --profile demo)
+#
+# Para confiar na CA local do Caddy no navegador:
+#   docker compose --profile proxy cp caddy:/data/caddy/pki/authorities/local/root.crt ./caddy-local-ca.crt
+# ==============================================================================
+
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "geolocation=(), microphone=(), camera=()"
+		-Server
+	}
+}
+
+glpi.localhost {
+	tls internal
+	import security_headers
+	reverse_proxy glpi:80
+}
+
+zabbix.localhost {
+	tls internal
+	import security_headers
+	reverse_proxy zabbix-web:8080
+}
+
+grafana.localhost {
+	tls internal
+	import security_headers
+	reverse_proxy grafana:3000
+}
+
+scrutiny.localhost {
+	tls internal
+	import security_headers
+	reverse_proxy scrutiny:8080
+}
+
+mailpit.localhost {
+	tls internal
+	import security_headers
+	reverse_proxy mailpit:8025
+}

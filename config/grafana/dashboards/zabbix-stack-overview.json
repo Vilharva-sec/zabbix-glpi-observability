@@ -1,0 +1,507 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "description": "Visao geral inicial do stack Zabbix 7.0 LTS + GLPI 12 + Scrutiny provisionada como codigo (Observability as Code).",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "options": {
+        "code": {
+          "language": "plaintext",
+          "showLineNumbers": false,
+          "showMiniMap": false
+        },
+        "content": "### zabbix-glpi-observability — Observability as Code\n\nEste dashboard e provisionado automaticamente via `config/grafana/provisioning/dashboards/default.yml` conectado ao datasource **Zabbix** (`uid: zabbix-observability`).\n\n- **Stack principal:** `Zabbix 7.0 LTS` + `GLPI 12` + `Grafana 13` + `Scrutiny` em redes segmentadas (`frontend_net` / `backend_net`).\n- **Auto-monitoramento (profile `demo`):** suba com `docker compose --profile demo up -d` para ativar o `zabbix-agent2` (`zabbix-stack-demo`) e o `Mailpit` (`:8025`).\n- **Integracao ITSM:** consulte `docs/integracao-zabbix-glpi.md` e importe `config/zabbix/mediatype-glpi-webhook.yaml` no Zabbix Web.",
+        "mode": "markdown"
+      },
+      "title": "Guia Rapido do Stack",
+      "type": "text"
+    },
+    {
+      "datasource": {
+        "type": "alexanderzobnin-zabbix-datasource",
+        "uid": "zabbix-observability"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 4
+      },
+      "id": 2,
+      "options": {
+        "ackField": true,
+        "ageField": true,
+        "customLastChangeFormat": false,
+        "descriptionAtNewline": false,
+        "descriptionField": true,
+        "fontSize": "100%",
+        "groupField": true,
+        "highlightBackground": false,
+        "highlightNewEvents": true,
+        "highlightNewerThan": "1h",
+        "hostField": true,
+        "hostGroups": true,
+        "hostProxy": false,
+        "hostTechNameField": false,
+        "lastChangeFormat": "",
+        "layout": "table",
+        "limit": 50,
+        "markAckEvents": true,
+        "okEventColor": "rgb(56, 189, 113)",
+        "pageSize": 10,
+        "pagination": true,
+        "problemTimeline": true,
+        "resizedColumns": [],
+        "schemaVersion": 9,
+        "severityField": true,
+        "showTags": true,
+        "sortProblems": "priority",
+        "statusField": true,
+        "statusIcon": true,
+        "targets": [
+          {
+            "application": {
+              "filter": ""
+            },
+            "datasource": {
+              "type": "alexanderzobnin-zabbix-datasource",
+              "uid": "zabbix-observability"
+            },
+            "evaltype": 0,
+            "group": {
+              "filter": "/.*/"
+            },
+            "host": {
+              "filter": "/.*/"
+            },
+            "options": {
+              "acknowledged": 2,
+              "count": false,
+              "hostsInMaintenance": false,
+              "hostProxy": false,
+              "limit": 50,
+              "minSeverity": 0,
+              "severities": [
+                true,
+                true,
+                true,
+                true,
+                true,
+                true
+              ],
+              "sortProblems": "priority",
+              "useTimeRange": false
+            },
+            "proxy": {
+              "filter": ""
+            },
+            "queryType": "5",
+            "refId": "A",
+            "showProblems": "problems",
+            "tags": {
+              "filter": ""
+            },
+            "trigger": {
+              "filter": "/.*/"
+            }
+          }
+        ],
+        "triggerSeverity": [
+          {
+            "color": "rgb(108, 108, 108)",
+            "priority": 0,
+            "show": true,
+            "text": "Not classified"
+          },
+          {
+            "color": "rgb(120, 158, 183)",
+            "priority": 1,
+            "show": true,
+            "text": "Information"
+          },
+          {
+            "color": "rgb(175, 180, 36)",
+            "priority": 2,
+            "show": true,
+            "text": "Warning"
+          },
+          {
+            "color": "rgb(255, 137, 30)",
+            "priority": 3,
+            "show": true,
+            "text": "Average"
+          },
+          {
+            "color": "rgb(224, 96, 96)",
+            "priority": 4,
+            "show": true,
+            "text": "High"
+          },
+          {
+            "color": "rgb(215, 0, 0)",
+            "priority": 5,
+            "show": true,
+            "text": "Disaster"
+          }
+        ]
+      },
+      "title": "Problemas Ativos no Zabbix",
+      "type": "alexanderzobnin-zabbix-problems-panel"
+    },
+    {
+      "datasource": {
+        "type": "alexanderzobnin-zabbix-datasource",
+        "uid": "zabbix-observability"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 15,
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "showPoints": "never"
+          },
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 12
+      },
+      "id": 3,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "alexanderzobnin-zabbix-datasource",
+            "uid": "zabbix-observability"
+          },
+          "functions": [],
+          "group": {
+            "filter": "/.*/"
+          },
+          "host": {
+            "filter": "/Zabbix server|zabbix-stack-demo/"
+          },
+          "item": {
+            "filter": "/Zabbix server: Utilization of .* processes, in %/"
+          },
+          "itemTag": {
+            "filter": ""
+          },
+          "options": {
+            "disableDataAlignment": false,
+            "showDisabledItems": false,
+            "skipEmptyValues": false,
+            "useZabbixValueMapping": false
+          },
+          "queryType": "0",
+          "refId": "A",
+          "resultFormat": "time_series"
+        }
+      ],
+      "title": "Zabbix Server — Utilizacao de Processos Internos (%)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "alexanderzobnin-zabbix-datasource",
+        "uid": "zabbix-observability"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 15,
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "showPoints": "never"
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 12
+      },
+      "id": 4,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "alexanderzobnin-zabbix-datasource",
+            "uid": "zabbix-observability"
+          },
+          "functions": [],
+          "group": {
+            "filter": "/.*/"
+          },
+          "host": {
+            "filter": "/Zabbix server/"
+          },
+          "item": {
+            "filter": "/Zabbix server: Values processed by Zabbix server per second|Zabbix server: Queue/"
+          },
+          "itemTag": {
+            "filter": ""
+          },
+          "options": {
+            "disableDataAlignment": false,
+            "showDisabledItems": false,
+            "skipEmptyValues": false,
+            "useZabbixValueMapping": false
+          },
+          "queryType": "0",
+          "refId": "A",
+          "resultFormat": "time_series"
+        }
+      ],
+      "title": "Zabbix Server — NVPS e Fila de Coleta",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "alexanderzobnin-zabbix-datasource",
+        "uid": "zabbix-observability"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 15,
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "showPoints": "never"
+          },
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 20
+      },
+      "id": 5,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "alexanderzobnin-zabbix-datasource",
+            "uid": "zabbix-observability"
+          },
+          "functions": [],
+          "group": {
+            "filter": "/.*/"
+          },
+          "host": {
+            "filter": "/.*/"
+          },
+          "item": {
+            "filter": "/CPU utilization|Memory utilization/"
+          },
+          "itemTag": {
+            "filter": ""
+          },
+          "options": {
+            "disableDataAlignment": false,
+            "showDisabledItems": false,
+            "skipEmptyValues": false,
+            "useZabbixValueMapping": false
+          },
+          "queryType": "0",
+          "refId": "A",
+          "resultFormat": "time_series"
+        }
+      ],
+      "title": "Hosts Monitorados (Agent2) — CPU e Memoria (%)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "alexanderzobnin-zabbix-datasource",
+        "uid": "zabbix-observability"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "showPoints": "never"
+          },
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 20
+      },
+      "id": 6,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "alexanderzobnin-zabbix-datasource",
+            "uid": "zabbix-observability"
+          },
+          "functions": [],
+          "group": {
+            "filter": "/.*/"
+          },
+          "host": {
+            "filter": "/Zabbix server/"
+          },
+          "item": {
+            "filter": "/Zabbix server: .* cache, % used/"
+          },
+          "itemTag": {
+            "filter": ""
+          },
+          "options": {
+            "disableDataAlignment": false,
+            "showDisabledItems": false,
+            "skipEmptyValues": false,
+            "useZabbixValueMapping": false
+          },
+          "queryType": "0",
+          "refId": "A",
+          "resultFormat": "time_series"
+        }
+      ],
+      "title": "Zabbix Server — Uso de Caches Internos (%)",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": [
+    "zabbix",
+    "observability",
+    "stack",
+    "provisioned"
+  ],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Zabbix Stack — Visao Geral",
+  "uid": "zabbix-stack-overview",
+  "version": 1,
+  "weekStart": ""
+}

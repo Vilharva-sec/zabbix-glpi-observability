@@ -1,0 +1,267 @@
+zabbix_export:
+  version: '7.0'
+  media_types:
+    - name: 'GLPI ITSM Webhook'
+      type: WEBHOOK
+      parameters:
+        - name: alert_message
+          value: '{ALERT.MESSAGE}'
+        - name: alert_subject
+          value: '{ALERT.SUBJECT}'
+        - name: event_id
+          value: '{EVENT.ID}'
+        - name: event_nseverity
+          value: '{EVENT.NSEVERITY}'
+        - name: event_source
+          value: '{EVENT.SOURCE}'
+        - name: event_update_status
+          value: '{EVENT.UPDATE.STATUS}'
+        - name: event_value
+          value: '{EVENT.VALUE}'
+        - name: glpi_app_token
+          value: '<DEFINA_APP_TOKEN_NO_ZABBIX>'
+        - name: glpi_entity_id
+          value: '0'
+        - name: glpi_itilcategories_id
+          value: '0'
+        - name: glpi_public_url
+          value: 'http://127.0.0.1:8080'
+        - name: glpi_ticket_id
+          value: '{EVENT.TAGS.__zbx_glpi_ticket_id}'
+        - name: glpi_url
+          value: 'http://glpi/apirest.php'
+        - name: glpi_user_token
+          value: '<DEFINA_USER_TOKEN_NO_ZABBIX>'
+        - name: host_name
+          value: '{HOST.NAME}'
+        - name: trigger_url
+          value: '{TRIGGER.URL}'
+      script: |
+        var GLPI = {
+            params: {},
+            sessionToken: null,
+
+            setParams: function (params) {
+                if (typeof params !== 'object') {
+                    return;
+                }
+                GLPI.params = params;
+                if (typeof GLPI.params.glpi_url === 'string') {
+                    GLPI.params.glpi_url = GLPI.params.glpi_url.replace(/\/+$/, '');
+                }
+            },
+
+            validate: function () {
+                var required = ['glpi_url', 'glpi_app_token', 'glpi_user_token'];
+                required.forEach(function (field) {
+                    if (!GLPI.params[field] || GLPI.params[field].indexOf('<DEFINA_') === 0) {
+                        throw 'Parametro obrigatorio nao configurado: ' + field;
+                    }
+                });
+            },
+
+            mapUrgency: function (nseverity) {
+                var map = {
+                    '0': 1,
+                    '1': 2,
+                    '2': 3,
+                    '3': 3,
+                    '4': 4,
+                    '5': 5
+                };
+                return map[String(nseverity)] || 3;
+            },
+
+            request: function (method, path, payload) {
+                var req = new HttpRequest();
+                var url = GLPI.params.glpi_url + path;
+
+                req.addHeader('Content-Type: application/json');
+                req.addHeader('App-Token: ' + GLPI.params.glpi_app_token);
+
+                if (GLPI.sessionToken) {
+                    req.addHeader('Session-Token: ' + GLPI.sessionToken);
+                } else {
+                    req.addHeader('Authorization: user_token ' + GLPI.params.glpi_user_token);
+                }
+
+                var response;
+                var body = payload ? JSON.stringify(payload) : '';
+                if (method === 'GET') {
+                    response = req.get(url);
+                } else if (method === 'POST') {
+                    response = req.post(url, body);
+                } else if (method === 'PUT') {
+                    response = req.put(url, body);
+                } else {
+                    throw 'Metodo HTTP nao suportado: ' + method;
+                }
+
+                var status = req.getStatus();
+                if (status < 200 || status >= 300) {
+                    throw 'GLPI API HTTP ' + status + ' em ' + path + ': ' + response;
+                }
+
+                try {
+                    return response ? JSON.parse(response) : {};
+                } catch (err) {
+                    return { raw: response };
+                }
+            },
+
+            initSession: function () {
+                var data = GLPI.request('GET', '/initSession');
+                if (!data.session_token) {
+                    throw 'GLPI initSession nao retornou session_token.';
+                }
+                GLPI.sessionToken = data.session_token;
+            },
+
+            killSession: function () {
+                if (!GLPI.sessionToken) {
+                    return;
+                }
+                try {
+                    GLPI.request('GET', '/killSession');
+                } catch (err) {
+                    Zabbix.log(4, '[GLPI Webhook] Falha ao encerrar sessao: ' + err);
+                } finally {
+                    GLPI.sessionToken = null;
+                }
+            },
+
+            createTicket: function () {
+                var urgency = GLPI.mapUrgency(GLPI.params.event_nseverity);
+                var content = GLPI.params.alert_message || 'Incidente aberto automaticamente pelo Zabbix.';
+                if (GLPI.params.trigger_url) {
+                    content += '\n\nReferencia Zabbix: ' + GLPI.params.trigger_url;
+                }
+
+                var input = {
+                    name: GLPI.params.alert_subject || ('[Zabbix] Incidente em ' + GLPI.params.host_name),
+                    content: content,
+                    type: 1,
+                    urgency: urgency,
+                    impact: urgency,
+                    priority: urgency
+                };
+
+                var entityId = parseInt(GLPI.params.glpi_entity_id, 10);
+                if (!isNaN(entityId) && entityId >= 0) {
+                    input.entities_id = entityId;
+                }
+
+                var catId = parseInt(GLPI.params.glpi_itilcategories_id, 10);
+                if (!isNaN(catId) && catId > 0) {
+                    input.itilcategories_id = catId;
+                }
+
+                return GLPI.request('POST', '/Ticket', { input: input });
+            },
+
+            addFollowup: function (ticketId) {
+                return GLPI.request('POST', '/Ticket/' + ticketId + '/ITILFollowup', {
+                    input: {
+                        items_id: ticketId,
+                        itemtype: 'Ticket',
+                        content: GLPI.params.alert_message || 'Atualizacao de evento no Zabbix.',
+                        is_private: 0
+                    }
+                });
+            },
+
+            solveTicket: function (ticketId) {
+                return GLPI.request('POST', '/Ticket/' + ticketId + '/ITILSolution', {
+                    input: {
+                        items_id: ticketId,
+                        itemtype: 'Ticket',
+                        content: GLPI.params.alert_message || 'Evento normalizado automaticamente pelo Zabbix.'
+                    }
+                });
+            }
+        };
+
+        try {
+            var params = JSON.parse(value);
+            var result = { tags: {} };
+
+            GLPI.setParams(params);
+            GLPI.validate();
+
+            if (String(params.event_source) !== '0') {
+                return JSON.stringify(result);
+            }
+
+            GLPI.initSession();
+
+            var isProblem = String(params.event_value) === '1';
+            var isUpdate = String(params.event_update_status) === '1';
+            var ticketId = parseInt(params.glpi_ticket_id, 10);
+
+            if (isProblem && !isUpdate) {
+                var created = GLPI.createTicket();
+                if (!created.id) {
+                    throw 'GLPI nao retornou ID do chamado criado.';
+                }
+                result.tags.__zbx_glpi_ticket_id = String(created.id);
+                var publicBase = (params.glpi_public_url || params.glpi_url.replace(/\/apirest\.php$/, '')).replace(/\/+$/, '');
+                result.tags.__zbx_glpi_ticket_url = publicBase + '/front/ticket.form.php?id=' + created.id;
+                Zabbix.log(4, '[GLPI Webhook] Chamado criado #' + created.id + ' para evento ' + params.event_id);
+            } else if (!isNaN(ticketId) && ticketId > 0) {
+                if (isUpdate) {
+                    GLPI.addFollowup(ticketId);
+                    Zabbix.log(4, '[GLPI Webhook] Follow-up adicionado ao chamado #' + ticketId);
+                } else if (!isProblem) {
+                    GLPI.solveTicket(ticketId);
+                    Zabbix.log(4, '[GLPI Webhook] Solucao registrada no chamado #' + ticketId);
+                }
+            } else {
+                Zabbix.log(4, '[GLPI Webhook] Nenhum glpi_ticket_id associado ao evento ' + params.event_id + '; ignorando.');
+            }
+
+            return JSON.stringify(result);
+        } catch (error) {
+            Zabbix.log(3, '[GLPI Webhook] Erro: ' + error);
+            throw 'GLPI Webhook falhou: ' + error;
+        } finally {
+            GLPI.killSession();
+        }
+      timeout: 15s
+      process_tags: 'YES'
+      show_event_menu: 'YES'
+      event_menu_url: '{EVENT.TAGS.__zbx_glpi_ticket_url}'
+      event_menu_name: 'GLPI: Chamado #{EVENT.TAGS.__zbx_glpi_ticket_id}'
+      description: 'Integracao automatizada Zabbix 7.0 -> GLPI 12 via API REST (abertura, acompanhamento e solucao de chamados).'
+      message_templates:
+        - event_source: TRIGGERS
+          operation_mode: PROBLEM
+          subject: '[Zabbix][{EVENT.SEVERITY}] {HOST.NAME}: {EVENT.NAME}'
+          message: |
+            Incidente detectado automaticamente pelo Zabbix 7.0 LTS.
+
+            Host: {HOST.NAME}
+            Severidade: {EVENT.SEVERITY}
+            Evento: {EVENT.NAME}
+            Inicio: {EVENT.TIME} em {EVENT.DATE}
+            ID do Evento: {EVENT.ID}
+            Detalhes operacionais: {EVENT.OPDATA}
+        - event_source: TRIGGERS
+          operation_mode: RECOVERY
+          subject: '[RESOLVIDO][{EVENT.SEVERITY}] {HOST.NAME}: {EVENT.NAME}'
+          message: |
+            Incidente normalizado automaticamente pelo Zabbix 7.0 LTS.
+
+            Host: {HOST.NAME}
+            Evento: {EVENT.NAME}
+            Duracao: {EVENT.DURATION}
+            Recuperacao: {EVENT.RECOVERY.TIME} em {EVENT.RECOVERY.DATE}
+            ID do Evento: {EVENT.ID}
+        - event_source: TRIGGERS
+          operation_mode: UPDATE
+          subject: '[ATUALIZACAO] {HOST.NAME}: {EVENT.NAME}'
+          message: |
+            Atualizacao registrada por {USER.FULLNAME} em {EVENT.UPDATE.DATE} {EVENT.UPDATE.TIME}.
+
+            Acao: {EVENT.UPDATE.ACTION}
+            Mensagem: {EVENT.UPDATE.MESSAGE}
+            Status atual: {EVENT.UPDATE.STATUS}
