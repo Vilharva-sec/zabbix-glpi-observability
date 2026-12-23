@@ -152,7 +152,7 @@ services:
   # --- SERVIDOR ZABBIX (7.0 LTS) ---
   # NET_RAW mantido apenas para checagens ICMP (fping) do Zabbix Server.
   zabbix-server:
-    image: zabbix/zabbix-server-mysql:ubuntu-7.0.33
+    image: zabbix/zabbix-server-mysql:ubuntu-8.0.0
     <<: *default-security
     cap_drop:
       - ALL
