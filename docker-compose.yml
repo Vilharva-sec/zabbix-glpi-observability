@@ -312,7 +312,7 @@ services:
   # Uso: docker compose --profile demo up -d
   # ============================================================================
   zabbix-agent2:
-    image: zabbix/zabbix-agent2:ubuntu-7.0.33
+    image: zabbix/zabbix-agent2:ubuntu-8.0.0
     profiles:
       - demo
     <<: *default-security
