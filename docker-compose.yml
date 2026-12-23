@@ -1,52 +1,135 @@
+# ==============================================================================
+# zabbix-glpi-observability
+# Stack: Zabbix 7.0 LTS + GLPI 12 + Grafana 13 (c/ plugin Zabbix) + Scrutiny
+# Perfis opcionais:
+#   - demo:  zabbix-agent2 (monitoramento do stack) + mailpit (alertas SMTP locais)
+#   - proxy: caddy (reverse proxy com TLS local e headers de seguranca)
+# Bancos: MariaDB 10.11 LTS (isolados em backend_net internal: true)
+#
+# Versoes de imagem fixadas (verificadas nos registries oficiais em 2026-12-22):
+#   mariadb:10.11.20 | glpi/glpi:12.0.3 | zabbix/*:ubuntu-7.0.33
+#   grafana/grafana:13.4.1 (plugin alexanderzobnin-zabbix-app@6.13.0)
+#   ghcr.io/analogj/scrutiny:v0.11.0-omnibus
+#   axllent/mailpit:v1.35.1 | caddy:2.11.9-alpine
+# Para atualizar, altere a tag explicitamente e valide antes (sem :latest).
+# ==============================================================================
+
+name: zabbix-glpi-observability
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-security: &default-security
+  security_opt:
+    - no-new-privileges:true
+
 services:
-  # --- BANCO DE DADOS DO GLPI ---
+  # --- BANCO DE DADOS DO GLPI (isolado em backend_net) ---
   banco-glpi:
-    image: mariadb:10.11
-    container_name: poc-banco-glpi
+    image: mariadb:10.11.20
+    <<: *default-security
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - SETGID
+      - SETUID
     environment:
-      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD_GLPI:?Defina MYSQL_ROOT_PASSWORD_GLPI no .env}
       - MYSQL_DATABASE=${MYSQL_DATABASE_GLPI:-glpidb}
       - MYSQL_USER=${MYSQL_USER_GLPI:-glpi_user}
-      - MYSQL_PASSWORD=${MYSQL_PASSWORD_GLPI}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD_GLPI:?Defina MYSQL_PASSWORD_GLPI no .env}
       - TZ=${TZ:-America/Sao_Paulo}
     volumes:
       - ./dados/banco-glpi:/var/lib/mysql
+      - ./init/banco-glpi:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+    logging: *default-logging
     networks:
-      - observability_net
+      - backend_net
     restart: unless-stopped
 
-  # --- APLICAÇÃO GLPI (ITSM & GESTÃO DE ATIVOS) ---
+  # --- APLICACAO GLPI (ITSM & GESTAO DE ATIVOS) ---
+  # A imagem oficial guarda codigo em /var/www/glpi (imutavel) e dados em /var/glpi
+  # (config, files, marketplace, logs). Persistimos apenas /var/glpi em named volume.
+  # O cron do GLPI (front/cron.php) roda internamente via supervisord a cada 60s
+  # (/opt/glpi/cron-worker.sh) quando GLPI_CRONTAB_ENABLED=1.
   glpi:
-    image: glpi/glpi:latest
-    container_name: poc-glpi
+    image: glpi/glpi:12.0.3
+    <<: *default-security
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - NET_BIND_SERVICE
+      - SETGID
+      - SETUID
     ports:
-      - "8080:80"
+      - "${BIND_ADDRESS:-127.0.0.1}:${GLPI_PORT:-8080}:80"
     environment:
       - TZ=${TZ:-America/Sao_Paulo}
+      - GLPI_DB_HOST=banco-glpi
+      - GLPI_DB_PORT=3306
+      - GLPI_DB_NAME=${MYSQL_DATABASE_GLPI:-glpidb}
+      - GLPI_DB_USER=${MYSQL_USER_GLPI:-glpi_user}
+      - GLPI_DB_PASSWORD=${MYSQL_PASSWORD_GLPI:?Defina MYSQL_PASSWORD_GLPI no .env}
+      - GLPI_CRONTAB_ENABLED=1
     volumes:
-      - ./dados/glpi:/var/www/html
+      - glpi_data:/var/glpi
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
     depends_on:
       banco-glpi:
         condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+    logging: *default-logging
     networks:
-      - observability_net
+      - frontend_net
+      - backend_net
     restart: unless-stopped
 
-  # --- BANCO DE DADOS DO ZABBIX ---
+  # --- BANCO DE DADOS DO ZABBIX (isolado em backend_net) ---
   banco-zabbix:
-    image: mariadb:10.11
-    container_name: poc-banco-zabbix
+    image: mariadb:10.11.20
+    <<: *default-security
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - SETGID
+      - SETUID
+    # Zabbix 7.0 LTS exige charset utf8mb4 com collation utf8mb4_bin
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_bin"]
     environment:
-      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD_ZABBIX:?Defina MYSQL_ROOT_PASSWORD_ZABBIX no .env}
       - MYSQL_DATABASE=${MYSQL_DATABASE_ZABBIX:-zabbix}
       - MYSQL_USER=${MYSQL_USER_ZABBIX:-zabbix_user}
-      - MYSQL_PASSWORD=${MYSQL_PASSWORD_ZABBIX}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD_ZABBIX:?Defina MYSQL_PASSWORD_ZABBIX no .env}
       - TZ=${TZ:-America/Sao_Paulo}
     volumes:
       - ./dados/banco-zabbix:/var/lib/mysql
@@ -56,78 +139,289 @@ services:
       timeout: 5s
       retries: 5
       start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 1536M
+    logging: *default-logging
     networks:
-      - observability_net
+      - backend_net
     restart: unless-stopped
 
-  # --- SERVIDOR ZABBIX ---
+  # --- SERVIDOR ZABBIX (7.0 LTS) ---
+  # NET_RAW mantido apenas para checagens ICMP (fping) do Zabbix Server.
   zabbix-server:
-    image: zabbix/zabbix-server-mysql:ubuntu-6.4-latest
-    container_name: poc-zabbix-server
+    image: zabbix/zabbix-server-mysql:ubuntu-7.0.33
+    <<: *default-security
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_RAW
     ports:
-      - "10051:10051"
+      - "${BIND_ADDRESS:-127.0.0.1}:${ZABBIX_SERVER_PORT:-10051}:10051"
     environment:
       - DB_SERVER_HOST=banco-zabbix
       - MYSQL_DATABASE=${MYSQL_DATABASE_ZABBIX:-zabbix}
       - MYSQL_USER=${MYSQL_USER_ZABBIX:-zabbix_user}
-      - MYSQL_PASSWORD=${MYSQL_PASSWORD_ZABBIX}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD_ZABBIX:?Defina MYSQL_PASSWORD_ZABBIX no .env}
       - TZ=${TZ:-America/Sao_Paulo}
+    healthcheck:
+      # Verifica se o trapper do Zabbix esta aceitando conexoes na porta 10051
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/10051"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
     depends_on:
       banco-zabbix:
         condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+    logging: *default-logging
     networks:
-      - observability_net
+      - frontend_net
+      - backend_net
     restart: unless-stopped
 
-  # --- INTERFACE WEB DO ZABBIX ---
+  # --- INTERFACE WEB DO ZABBIX (7.0 LTS) ---
   zabbix-web:
-    image: zabbix/zabbix-web-nginx-mysql:ubuntu-6.4-latest
-    container_name: poc-zabbix-web
+    image: zabbix/zabbix-web-nginx-mysql:ubuntu-7.0.33
+    <<: *default-security
+    cap_drop:
+      - ALL
     ports:
-      - "8082:8080"
+      - "${BIND_ADDRESS:-127.0.0.1}:${ZABBIX_WEB_PORT:-8082}:8080"
     environment:
       - ZBX_SERVER_HOST=zabbix-server
       - DB_SERVER_HOST=banco-zabbix
       - MYSQL_DATABASE=${MYSQL_DATABASE_ZABBIX:-zabbix}
       - MYSQL_USER=${MYSQL_USER_ZABBIX:-zabbix_user}
-      - MYSQL_PASSWORD=${MYSQL_PASSWORD_ZABBIX}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD_ZABBIX:?Defina MYSQL_PASSWORD_ZABBIX no .env}
+      - PHP_TZ=${TZ:-America/Sao_Paulo}
       - TZ=${TZ:-America/Sao_Paulo}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8080/ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
     depends_on:
       zabbix-server:
-        condition: service_started
+        condition: service_healthy
       banco-zabbix:
         condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+    logging: *default-logging
     networks:
-      - observability_net
+      - frontend_net
+      - backend_net
     restart: unless-stopped
 
   # --- GRAFANA (DASHBOARDS DE OBSERVABILIDADE) ---
+  # Named volume evita erro de permissao do UID 472 com bind mount em Linux.
+  # Nota Grafana 13: GF_INSTALL_PLUGINS foi depreciado/desabilitado por padrao
+  # no entrypoint (/run.sh); utilizamos GF_PLUGINS_PREINSTALL_SYNC com versao
+  # fixada (equivalente moderno e deterministico). Ver ADR-004 no README.md.
   grafana:
-    image: grafana/grafana-oss:latest
-    container_name: poc-grafana
+    image: grafana/grafana:13.4.1
+    <<: *default-security
+    cap_drop:
+      - ALL
     ports:
-      - "3000:3000"
+      - "${BIND_ADDRESS:-127.0.0.1}:${GRAFANA_PORT:-3000}:3000"
+    environment:
+      - TZ=${TZ:-America/Sao_Paulo}
+      - GF_SECURITY_ADMIN_USER=${GF_SECURITY_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GF_SECURITY_ADMIN_PASSWORD:?Defina GF_SECURITY_ADMIN_PASSWORD no .env}
+      - GF_PLUGINS_PREINSTALL_SYNC=alexanderzobnin-zabbix-app@6.13.0
+      - GF_PLUGINS_PREINSTALL_AUTO_UPDATE=false
+      - ZABBIX_API_USER=${ZABBIX_API_USER:-Admin}
+      - ZABBIX_API_PASSWORD=${ZABBIX_API_PASSWORD:?Defina ZABBIX_API_PASSWORD no .env}
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./config/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+    depends_on:
+      zabbix-web:
+        condition: service_healthy
+        required: false
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+    logging: *default-logging
+    networks:
+      - frontend_net
+    restart: unless-stopped
+
+  # --- SCRUTINY (SAUDE S.M.A.R.T. DE DISCOS - OMNIBUS) ---
+  # InfluxDB embutido fica acessivel apenas internamente (porta 8086 nao publicada).
+  # Para coleta S.M.A.R.T. fisica em hosts Linux, use tambem docker-compose.linux.yml.
+  scrutiny:
+    image: ghcr.io/analogj/scrutiny:v0.11.0-omnibus
+    <<: *default-security
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - KILL
+      - SETGID
+      - SETUID
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${SCRUTINY_PORT:-8081}:8080"
     environment:
       - TZ=${TZ:-America/Sao_Paulo}
     volumes:
-      - ./dados/grafana:/var/lib/grafana
+      - ./dados/scrutiny:/opt/scrutiny/config
+      - scrutiny_influxdb:/opt/scrutiny/influxdb
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8080/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+    logging: *default-logging
     networks:
-      - observability_net
+      - frontend_net
     restart: unless-stopped
 
-  # --- SCRUTINY (SAÚDE S.M.A.R.T. DE DISCOS - OMNIBUS) ---
-  scrutiny:
-    image: ghcr.io/analogj/scrutiny:master-omnibus
-    container_name: poc-scrutiny
-    ports:
-      - "8081:8080"
-      - "8086:8086"
-    volumes:
-      - ./dados/scrutiny:/opt/scrutiny/config
+  # ============================================================================
+  # PROFILE "demo": Zabbix Agent 2 (auto-monitoramento) + Mailpit (SMTP local)
+  # Uso: docker compose --profile demo up -d
+  # ============================================================================
+  zabbix-agent2:
+    image: zabbix/zabbix-agent2:ubuntu-7.0.33
+    profiles:
+      - demo
+    <<: *default-security
+    cap_drop:
+      - ALL
+    environment:
+      - ZBX_HOSTNAME=${ZABBIX_AGENT_HOSTNAME:-zabbix-stack-demo}
+      - ZBX_SERVER_HOST=zabbix-server
+      - ZBX_SERVER_PORT=10051
+      - ZBX_PASSIVE_ALLOW=true
+      - ZBX_ACTIVE_ALLOW=true
+      - TZ=${TZ:-America/Sao_Paulo}
+    healthcheck:
+      test: ["CMD", "zabbix_agent2", "-t", "agent.ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    depends_on:
+      zabbix-server:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+    logging: *default-logging
     networks:
-      - observability_net
+      - frontend_net
     restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    profiles:
+      - demo
+    <<: *default-security
+    cap_drop:
+      - ALL
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${MAILPIT_PORT:-8025}:8025"
+    environment:
+      - TZ=${TZ:-America/Sao_Paulo}
+      - MP_MAX_MESSAGES=500
+      - MP_SMTP_AUTH_ACCEPT_ANY=true
+      - MP_SMTP_AUTH_ALLOW_INSECURE=true
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+    logging: *default-logging
+    networks:
+      - frontend_net
+    restart: unless-stopped
+
+  # ============================================================================
+  # PROFILE "proxy": Caddy Reverse Proxy com TLS local (CA interna) e headers
+  # Uso: docker compose --profile proxy up -d
+  # ============================================================================
+  caddy:
+    image: caddy:2.11.9-alpine
+    profiles:
+      - proxy
+    <<: *default-security
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${PROXY_HTTP_PORT:-80}:80"
+      - "${BIND_ADDRESS:-127.0.0.1}:${PROXY_HTTPS_PORT:-443}:443"
+    environment:
+      - TZ=${TZ:-America/Sao_Paulo}
+    volumes:
+      - ./config/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+    logging: *default-logging
+    networks:
+      - frontend_net
+    restart: unless-stopped
+
+volumes:
+  glpi_data:
+  grafana_data:
+  scrutiny_influxdb:
+  caddy_data:
+  caddy_config:
 
 networks:
-  observability_net:
+  frontend_net:
     driver: bridge
+  backend_net:
+    driver: bridge
+    internal: true

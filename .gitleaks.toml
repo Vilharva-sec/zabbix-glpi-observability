@@ -1,0 +1,12 @@
+title = "Gitleaks config — zabbix-glpi-observability"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Ignora apenas artefatos locais bloqueados pelo .gitignore durante auditoria em diretorio de trabalho"
+paths = [
+  '''(^|/)\.env(\.local)?$''',
+  '''(^|/)dados/''',
+  '''(^|/)backups/''',
+]

@@ -1,0 +1,21 @@
+# ==============================================================================
+# Override opcional para coleta S.M.A.R.T. fisica em hosts Linux dedicados.
+#
+# Uso:
+#   docker compose -f docker-compose.yml -f docker-compose.linux.yml up -d
+#   # ou via Makefile: make up-linux
+#
+# Para monitorar multiplos discos, adicione mais entradas em "devices:"
+# (ex.: /dev/sdb:/dev/sdb, /dev/nvme0:/dev/nvme0).
+# SYS_ADMIN e necessario apenas para discos NVMe; para SATA/SAS basta SYS_RAWIO.
+# ==============================================================================
+
+services:
+  scrutiny:
+    cap_add:
+      - SYS_RAWIO
+      - SYS_ADMIN
+    volumes:
+      - /run/udev:/run/udev:ro
+    devices:
+      - "${SCRUTINY_DISK_DEVICE:-/dev/sda}:${SCRUTINY_DISK_DEVICE:-/dev/sda}"

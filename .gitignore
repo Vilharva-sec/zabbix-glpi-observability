@@ -3,17 +3,28 @@
 .env.local
 .env.*.local
 
+# Certificados locais exportados (ex.: CA local do Caddy)
+*.crt
+*.key
+*.pem
+
 # Volumes locais e dados persistentes dos bancos/aplicações
 dados/
 data/
 volumes/
 
-# Backups, dumps e logs
-*.sql
+# Backups e dumps: tudo em backups/ fica fora do Git
+backups/
 *.sql.gz
 *.dump
 *.bak
 *.log
+
+# Dumps .sql soltos continuam bloqueados por segurança,
+# exceto scripts de inicialização versionáveis em init/
+*.sql
+!init/
+!init/**/*.sql
 
 # Sistema e editores
 .DS_Store
