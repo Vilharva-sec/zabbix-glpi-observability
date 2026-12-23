@@ -189,7 +189,7 @@ services:
 
   # --- INTERFACE WEB DO ZABBIX (7.0 LTS) ---
   zabbix-web:
-    image: zabbix/zabbix-web-nginx-mysql:ubuntu-7.0.33
+    image: zabbix/zabbix-web-nginx-mysql:ubuntu-8.0.0
     <<: *default-security
     cap_drop:
       - ALL
