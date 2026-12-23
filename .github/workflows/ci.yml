@@ -1,0 +1,130 @@
+name: CI — Validate, Lint & Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compose-and-lint:
+    name: Docker Compose, YAML, JSON, Caddy & Shell Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Validate docker-compose.yml (base)
+        run: docker compose --env-file .env.example config --quiet
+
+      - name: Validate docker-compose.linux.yml (Linux S.M.A.R.T. override)
+        run: docker compose -f docker-compose.yml -f docker-compose.linux.yml --env-file .env.example config --quiet
+
+      - name: Validate profiles demo and proxy
+        run: docker compose --profile demo --profile proxy --env-file .env.example config --quiet
+
+      - name: Validate Grafana dashboard JSON syntax
+        run: python3 -m json.tool config/grafana/dashboards/zabbix-stack-overview.json >/dev/null
+
+      - name: Validate Caddyfile syntax
+        run: |
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}/config/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2.11.9-alpine caddy validate --config /etc/caddy/Caddyfile
+
+      - name: Enforce required password validation (:?)
+        run: |
+          printf 'TZ=UTC\n' > /tmp/empty.env
+          if docker compose --env-file /tmp/empty.env config --quiet 2>/tmp/compose-err.log; then
+            echo "ERRO: docker compose deveria falhar sem senhas definidas!"
+            exit 1
+          fi
+          grep -q "MYSQL_ROOT_PASSWORD_GLPI" /tmp/compose-err.log
+          grep -q "MYSQL_ROOT_PASSWORD_ZABBIX" /tmp/compose-err.log
+          grep -q "MYSQL_PASSWORD_GLPI" /tmp/compose-err.log
+          grep -q "MYSQL_PASSWORD_ZABBIX" /tmp/compose-err.log
+          grep -q "GF_SECURITY_ADMIN_PASSWORD" /tmp/compose-err.log
+          grep -q "ZABBIX_API_PASSWORD" /tmp/compose-err.log
+
+      - name: Verify default host bind is 127.0.0.1 and InfluxDB 8086 is closed
+        run: |
+          rendered="$(docker compose --profile demo --profile proxy --env-file .env.example config)"
+          if grep -E 'host_ip:\s*0\.0\.0\.0' <<< "$rendered"; then
+            echo "ERRO: Porta exposta em 0.0.0.0 por padrao! Use 127.0.0.1."
+            exit 1
+          fi
+          if grep -E '8086:8086|published:.*8086' <<< "$rendered"; then
+            echo "ERRO: Porta 8086 nao deve ser exposta no host!"
+            exit 1
+          fi
+
+      - name: Verify backend_net is internal
+        run: |
+          rendered="$(docker compose --env-file .env.example config)"
+          awk '/^networks:/,0' <<< "$rendered" \
+            | grep -A 3 'backend_net:' \
+            | grep -q 'internal: true'
+
+      - name: Forbid mutable image tags (:latest, :master-*, :nightly)
+        run: |
+          images="$(docker compose --profile demo --profile proxy --env-file .env.example config --images)"
+          if grep -E ':(latest|master|nightly)' <<< "$images"; then
+            echo "ERRO: Tag mutavel detectada no docker-compose.yml!"
+            exit 1
+          fi
+
+      - name: Ensure no .env secrets are tracked
+        run: |
+          if git ls-files | grep -E '(^|/)\.env(\.local|\.[^e].*)?$'; then
+            echo "ERRO: Arquivo .env versionado detectado!"
+            exit 1
+          fi
+
+      - name: Verify LF line endings on Linux scripts, YAML, JSON and Markdown
+        run: |
+          if git grep -I -l $'\r' -- '*.sh' '*.yml' '*.yaml' '*.md' '*.json' 'Makefile' 'config/caddy/Caddyfile'; then
+            echo "ERRO: CRLF encontrado em arquivos que exigem LF!"
+            exit 1
+          fi
+
+      - name: Install and run yamllint
+        run: |
+          python3 -m pip install --quiet yamllint
+          yamllint -c .yamllint.yml .
+
+      - name: Lint shell scripts with ShellCheck
+        run: shellcheck -x init/banco-glpi/*.sh scripts/lib/*.sh scripts/*.sh
+
+  gitleaks:
+    name: Secret Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with full history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks secret scanner
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  trivy-config:
+    name: IaC Misconfiguration Scan (Trivy Config)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Run Trivy config scanner
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: 'config'
+          scan-ref: '.'
+          format: 'table'
+          exit-code: '1'
+          severity: 'HIGH,CRITICAL'
+          hide-progress: true
